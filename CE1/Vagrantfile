@@ -1,54 +1,47 @@
-# See: https://manski.net/2016/09/vagrant-multi-machine-tutorial/
-# for information about machine names on private network
 Vagrant.configure("2") do |config|
   config.vm.box = "bento/ubuntu-24.04"
 
+  # Python required on all machines for Ansible to work
   config.vm.provision "shell", inline: <<-SHELL
     export DEBIAN_FRONTEND=noninteractive
-    apt-get update --yes 
-    apt-get install --yes iputils-ping
+    apt-get update -y
     apt-get install --yes python3
   SHELL
 
-  config.vm.define "app" do |app|
-    app.vm.box = "bento/ubuntu-24.04"
-    app.vm.hostname = "app"
-    app.vm.network "private_network", ip: "192.168.56.11"
-
-    # We want to access tomcat from the host using port 8888
-    app.vm.network "forwarded_port", guest: 8080, host: 8888
-      
-  end
-
+  # -----------------------
+  # H2 MACHINE
+  # -----------------------
   config.vm.define "h2" do |h2|
-    h2.vm.box = "bento/ubuntu-24.04"
     h2.vm.hostname = "h2"
-    h2.vm.network "private_network", ip: "192.168.56.12"
+    h2.vm.network "private_network", ip: "192.168.56.11"
+    h2.vm.network "forwarded_port", guest: 8082, host: 8082
   end
 
+  # -----------------------
+  # APP MACHINE
+  # -----------------------
+  config.vm.define "app" do |app|
+    app.vm.hostname = "app"
+    app.vm.network "private_network", ip: "192.168.56.12"
+    app.vm.network "forwarded_port", guest: 8080, host: 8080
+  end
+
+  # -----------------------
+  # ANSIBLE MACHINE
+  # -----------------------
   config.vm.define "ansible" do |ansible|
-    ansible.vm.box = "bento/ubuntu-24.04"
     ansible.vm.hostname = "ansible"
     ansible.vm.network "private_network", ip: "192.168.56.10"
-
-    # For some Windows and for running ansible "inside" jenkins
-    # ansible.vm.synced_folder ".", "/vagrant", mount_options: ["dmode=777,fmode=777"]
-    # It seems that ansible has security issues with the previous command. Use instead:
-    ansible.vm.synced_folder ".", "/vagrant"   
-    #mount_options: ["dmode=775,fmode=600"]
-
-    # For acessing jenkins in 8081
-    # ansible.vm.network "forwarded_port", guest: 8080, host: 8081
+    ansible.vm.synced_folder ".", "/vagrant"
 
     ansible.vm.provision "shell", inline: <<-SHELL
       export DEBIAN_FRONTEND=noninteractive
       apt-get install --yes --no-install-recommends apt-utils
       apt-get install --yes software-properties-common
       apt-add-repository --yes ppa:ansible/ansible
+      apt-get update -y
       apt-get install --yes ansible
-      # For jenkins
-      # wget http://mirrors.jenkins.io/war-stable/latest/jenkins.war
-      # java -jar jenkins.war
     SHELL
   end
+
 end
