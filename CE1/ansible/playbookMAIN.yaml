@@ -1,0 +1,9 @@
+---
+- name: Build application on ansible machine
+  import_playbook: playbooks/playbookAnsible.yaml
+
+- name: Provision h2 machine
+  import_playbook: playbooks/playbookH2.yaml
+
+- name: Provision app machine
+  import_playbook: playbooks/playbookAPP.yml
