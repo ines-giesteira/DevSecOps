@@ -1,0 +1,7 @@
+---
+- name: Provision app machine
+  hosts: app
+  become: yes
+
+  roles:
+    - deploy_app

@@ -1,0 +1,29 @@
+---
+- name: Install required packages
+  apt:
+    name:
+      - openjdk-11-jdk
+      - tomcat9
+    state: present
+    update_cache: yes
+
+- name: Ensure Tomcat is enabled and running
+  systemd:
+    name: tomcat9
+    enabled: yes
+    state: started
+
+- name: Deploy WAR file to Tomcat
+  copy:
+    src: /vagrant/ansible/build/basic-0.0.1-SNAPSHOT.war
+    dest: /var/lib/tomcat9/webapps/basic-0.0.1-SNAPSHOT.war
+    owner: tomcat
+    group: tomcat
+    mode: '0644'
+  notify: Restart Tomcat
+
+- name: Wait for app to deploy
+  wait_for:
+    port: 8080
+    delay: 5
+    timeout: 60
