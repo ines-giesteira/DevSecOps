@@ -1,0 +1,7 @@
+---
+- name: Provision ansible machine
+  hosts: ansible
+  become: yes
+
+  roles:
+    - build_app

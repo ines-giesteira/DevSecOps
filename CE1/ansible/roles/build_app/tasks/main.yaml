@@ -1,0 +1,47 @@
+---
+- name: Install required packages
+  apt:
+    name:
+      - git
+      - openjdk-11-jdk
+    state: present
+    update_cache: yes
+
+- name: Check if project already cloned
+  stat:
+    path: /vagrant/ansible/tut-basic-gradle
+  register: repo_stat
+
+- name: Clone Gradle project
+  git:
+    repo: https://bitbucket.org/pssmatos/tut-basic-gradle.git
+    dest: /vagrant/ansible/tut-basic-gradle
+    force: yes
+  when: not repo_stat.stat.exists
+
+- name: Make gradlew executable
+  file:
+    path: /vagrant/ansible/tut-basic-gradle/gradlew
+    mode: '0755'
+
+- name: Check if WAR already exists
+  stat:
+    path: /vagrant/ansible/tut-basic-gradle/build/libs/basic-0.0.1-SNAPSHOT.war
+  register: war_stat
+
+- name: Build WAR file
+  command:
+    cmd: ./gradlew bootWar
+    chdir: /vagrant/ansible/tut-basic-gradle
+  when: not war_stat.stat.exists
+
+- name: Ensure build output folder exists
+  file:
+    path: /vagrant/ansible/build
+    state: directory
+
+- name: Copy WAR to build folder
+  copy:
+    src: /vagrant/ansible/tut-basic-gradle/build/libs/basic-0.0.1-SNAPSHOT.war
+    dest: /vagrant/ansible/build/basic-0.0.1-SNAPSHOT.war
+    remote_src: yes
