@@ -1,0 +1,42 @@
+- name: Install required packages
+  apt:
+    name:
+      - openjdk-17-jdk
+    state: present
+    update_cache: yes
+
+- name: Ensure /opt/h2 directory exists
+  file:
+    path: /opt/h2
+    state: directory
+
+- name: Download H2 database
+  get_url:
+    url: https://repo1.maven.org/maven2/com/h2database/h2/2.2.224/h2-2.2.224.jar
+    dest: /opt/h2/h2.jar
+
+- name: Create H2 systemd service file
+  copy:
+    dest: /etc/systemd/system/h2.service
+    content: |
+      [Unit]
+      Description=H2 Database
+      After=network.target
+
+      [Service]
+      ExecStart=/usr/bin/java -cp /opt/h2/h2.jar org.h2.tools.Server -tcp -tcpAllowOthers -tcpPort 9092 -web -webAllowOthers -webPort 8082 -ifNotExists -baseDir /root
+      Restart=always
+      User=root
+
+      [Install]
+      WantedBy=multi-user.target
+
+- name: Reload systemd
+  systemd:
+    daemon_reload: yes
+
+- name: Enable and start H2 service
+  systemd:
+    name: h2
+    enabled: yes
+    state: started

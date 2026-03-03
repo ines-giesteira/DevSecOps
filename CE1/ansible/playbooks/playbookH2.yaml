@@ -1,0 +1,7 @@
+---
+- name: Provision h2 machine
+  hosts: h2
+  become: yes
+
+  roles:
+    - h2_database
