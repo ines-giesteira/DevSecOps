@@ -1,0 +1,30 @@
+pipeline {
+    agent any
+
+    stages {
+        stage('Checkout') {
+            steps {
+                git branch: 'main', url: 'https://github.com/lmpnogueira/gradle_basic_demo'
+            }
+        }
+
+        stage('Assemble') {
+            steps {
+                sh './gradlew assemble'
+            }
+        }
+
+        stage('Test') {
+            steps {
+                sh './gradlew test'
+                junit '**/build/test-results/test/*.xml'
+            }
+        }
+
+        stage('Archive') {
+            steps {
+                archiveArtifacts artifacts: 'build/distributions/*'
+            }
+        }
+    }
+}
