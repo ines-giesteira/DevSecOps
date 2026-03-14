@@ -46,3 +46,13 @@ Temporary Items
 
 # We do not want to put the jenkins password in the repo
 initialAdminPassword
+
+
+# IntelliJ IDEA configuration files (local IDE settings)
+.idea/
+
+# Gradle build output (generated files)
+build/
+
+# Gradle cache directory
+.gradle/
