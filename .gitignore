@@ -50,6 +50,7 @@ initialAdminPassword
 
 # IntelliJ IDEA configuration files (local IDE settings)
 .idea/
+.iml/
 
 # Gradle build output (generated files)
 build/
