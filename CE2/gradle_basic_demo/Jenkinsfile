@@ -4,7 +4,7 @@ pipeline {
     stages {
         stage('Checkout') {
             steps {
-                git branch: 'main', url: 'https://github.com/lmpnogueira/gradle_basic_demo'
+                git branch: 'main', credentialsId: 'github-credentials', url: 'https://github.com/inesgiesteira/DevSecOps-25-26-1251997'
             }
         }
 
