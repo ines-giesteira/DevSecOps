@@ -2,7 +2,7 @@ pipeline {
     agent {
         docker {
             image 'gradle:7.6.4-jdk11'
-            args '-v /root/.gradle:/root/.gradle -v /var/run/docker.sock:/var/run/docker.sock'
+            args '-u root -v /root/.gradle:/root/.gradle -v /var/run/docker.sock:/var/run/docker.sock'
         }
     }
 
@@ -13,7 +13,8 @@ pipeline {
     stages {
         stage('Checkout') {
             steps {
-                git branch: 'main', credentialsId: 'github-credentials', url: 'https://github.com/inesgiesteira/DevSecOps-25-26-1251997'
+                git branch: 'main', credentialsId: 'github-credentials',
+                    url: 'https://github.com/inesgiesteira/DevSecOps-25-26-1251997'
             }
         }
 
@@ -61,8 +62,14 @@ pipeline {
         stage('Publish Image') {
             steps {
                 dir('CE2/tut-basic-gradle') {
-                    sh 'apt-get update && apt-get install -y docker.io'
-                    withCredentials([usernamePassword(credentialsId: 'dockerhub-credentials', usernameVariable: 'DOCKERHUB_USER', passwordVariable: 'DOCKERHUB_PASS')]) {
+                    sh 'which docker || (apt-get update && apt-get install -y docker.io)'
+                    withCredentials([
+                        usernamePassword(
+                            credentialsId: 'dockerhub-credentials',
+                            usernameVariable: 'DOCKERHUB_USER',
+                            passwordVariable: 'DOCKERHUB_PASS'
+                        )
+                    ]) {
                         sh "docker build -t ${IMAGE_NAME}:${env.BUILD_ID} ."
                         sh "echo ${DOCKERHUB_PASS} | docker login -u ${DOCKERHUB_USER} --password-stdin"
                         sh "docker push ${IMAGE_NAME}:${env.BUILD_ID}"
@@ -74,7 +81,7 @@ pipeline {
 
     post {
         always {
-            sh 'docker logout'
+            sh 'docker logout || true'
         }
     }
 }
