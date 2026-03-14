@@ -10,20 +10,26 @@ pipeline {
 
         stage('Assemble') {
             steps {
-                sh './gradlew assemble'
+                dir('CE2/gradle_basic_demo') {
+                    sh './gradlew assemble'
+                }
             }
         }
 
         stage('Test') {
             steps {
-                sh './gradlew test'
-                junit '**/build/test-results/test/*.xml'
+                dir('CE2/gradle_basic_demo') {
+                    sh './gradlew test'
+                    junit '**/build/test-results/test/*.xml'
+                }
             }
         }
 
         stage('Archive') {
             steps {
-                archiveArtifacts artifacts: 'build/distributions/*'
+                dir('CE2/gradle_basic_demo') {
+                    archiveArtifacts artifacts: 'build/distributions/*'
+                }
             }
         }
     }
