@@ -1,0 +1,74 @@
+pipeline {
+    agent any
+
+    environment {
+        IMAGE_NAME = "inesgiesteira1/tut_basic_demo"
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                git branch: 'main', credentialsId: 'github-credentials', url: 'https://github.com/inesgiesteira/DevSecOps-25-26-1251997'
+            }
+        }
+
+        stage('Assemble') {
+            steps {
+                dir('CE2/tut-basic-gradle') {
+                    sh './gradlew assemble'
+                }
+            }
+        }
+
+        stage('Test') {
+            steps {
+                dir('CE2/tut-basic-gradle') {
+                    sh './gradlew test'
+                    junit '**/build/test-results/test/*.xml'
+                }
+            }
+        }
+
+        stage('Javadoc') {
+            steps {
+                dir('CE2/tut-basic-gradle') {
+                    sh './gradlew javadoc'
+                    publishHTML(target: [
+                        reportDir: 'build/docs/javadoc',
+                        reportFiles: 'index.html',
+                        reportName: 'Javadoc',
+                        keepAll: true,
+                        alwaysLinkToLastBuild: true,
+                        allowMissing: false
+                    ])
+                }
+            }
+        }
+
+        stage('Archive') {
+            steps {
+                dir('CE2/tut-basic-gradle') {
+                    archiveArtifacts artifacts: 'build/libs/*.war'
+                }
+            }
+        }
+
+        stage('Publish Image') {
+            steps {
+                dir('CE2/tut-basic-gradle') {
+                    withCredentials([usernamePassword(credentialsId: 'dockerhub-credentials', usernameVariable: 'DOCKERHUB_USER', passwordVariable: 'DOCKERHUB_PASS')]) {
+                        sh "docker build -t ${IMAGE_NAME}:${env.BUILD_ID} ."
+                        sh "echo ${DOCKERHUB_PASS} | docker login -u ${DOCKERHUB_USER} --password-stdin"
+                        sh "docker push ${IMAGE_NAME}:${env.BUILD_ID}"
+                    }
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            sh 'docker logout'
+        }
+    }
+}
