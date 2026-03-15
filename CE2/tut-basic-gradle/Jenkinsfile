@@ -88,7 +88,9 @@ pipeline {
                         echo "Building Docker image ${IMAGE_NAME}:${env.BUILD_ID}..."
                         sh "docker build -t ${IMAGE_NAME}:${env.BUILD_ID} ."
                         echo 'Logging in to Docker Hub...'
-                        sh "echo ${DOCKERHUB_PASS} | docker login -u ${DOCKERHUB_USER} --password-stdin"
+                        sh '''
+                        echo $DOCKERHUB_PASS | docker login -u $DOCKERHUB_USER --password-stdin
+                        '''
                         echo 'Pushing image to Docker Hub...'
                         sh "docker push ${IMAGE_NAME}:${env.BUILD_ID}"
                     }
