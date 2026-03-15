@@ -1,4 +1,5 @@
 pipeline {
+    // Use Gradle with JDK 11 as the build agent, mounted with Docker socket for Docker access
     agent {
         docker {
             image 'gradle:7.6.4-jdk11'
@@ -13,32 +14,41 @@ pipeline {
     stages {
         stage('Checkout') {
             steps {
+                echo 'Checking out source code from repository...'
                 git branch: 'main', credentialsId: 'github-credentials',
                     url: 'https://github.com/inesgiesteira/DevSecOps-25-26-1251997'
+                echo 'Checkout complete!'
             }
         }
 
         stage('Assemble') {
             steps {
+                echo 'Assembling the application...'
                 dir('CE2/tut-basic-gradle') {
                     sh './gradlew assemble'
                 }
+                echo 'Assemble complete!'
             }
         }
 
         stage('Test') {
             steps {
+                echo 'Running unit tests...'
                 dir('CE2/tut-basic-gradle') {
                     sh './gradlew test'
+                    echo 'Publishing test results...'
                     junit '**/build/test-results/test/*.xml'
                 }
+                echo 'Tests complete!'
             }
         }
 
         stage('Javadoc') {
             steps {
+                echo 'Generating Javadoc...'
                 dir('CE2/tut-basic-gradle') {
                     sh './gradlew javadoc'
+                    echo 'Publishing Javadoc HTML report...'
                     publishHTML(target: [
                         reportDir: 'build/docs/javadoc',
                         reportFiles: 'index.html',
@@ -48,20 +58,25 @@ pipeline {
                         allowMissing: false
                     ])
                 }
+                echo 'Javadoc complete!'
             }
         }
 
         stage('Archive') {
             steps {
+                echo 'Archiving build artifacts...'
                 dir('CE2/tut-basic-gradle') {
                     archiveArtifacts artifacts: 'build/libs/*.war'
                 }
+                echo 'Archive complete!'
             }
         }
 
         stage('Publish Image') {
             steps {
+                echo 'Building and publishing Docker image to Docker Hub...'
                 dir('CE2/tut-basic-gradle') {
+                    echo 'Checking Docker installation...'
                     sh 'which docker || (apt-get update && apt-get install -y docker.io)'
                     withCredentials([
                         usernamePassword(
@@ -70,18 +85,24 @@ pipeline {
                             passwordVariable: 'DOCKERHUB_PASS'
                         )
                     ]) {
+                        echo "Building Docker image ${IMAGE_NAME}:${env.BUILD_ID}..."
                         sh "docker build -t ${IMAGE_NAME}:${env.BUILD_ID} ."
+                        echo 'Logging in to Docker Hub...'
                         sh "echo ${DOCKERHUB_PASS} | docker login -u ${DOCKERHUB_USER} --password-stdin"
+                        echo 'Pushing image to Docker Hub...'
                         sh "docker push ${IMAGE_NAME}:${env.BUILD_ID}"
                     }
                 }
+                echo 'Publish Image complete!'
             }
         }
     }
 
     post {
         always {
+            echo 'Logging out from Docker Hub...'
             sh 'docker logout || true'
+            echo 'Pipeline finished!'
         }
     }
 }
