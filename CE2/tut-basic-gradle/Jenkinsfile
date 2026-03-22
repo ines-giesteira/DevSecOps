@@ -1,16 +1,13 @@
 pipeline {
-    // Use Gradle with JDK 11 as the build agent, mounted with Docker socket for Docker access
     agent {
         docker {
             image 'gradle:7.6.4-jdk11'
-            args '-u root -v /root/.gradle:/root/.gradle -v /var/run/docker.sock:/var/run/docker.sock'
+            args '-u root -v /root/.gradle:/root/.gradle -v /var/run/docker.sock:/var/run/docker.sock --group-add 1001'
         }
     }
-
     environment {
         IMAGE_NAME = "inesgiesteira1/tut_basic_demo"
     }
-
     stages {
         stage('Checkout') {
             steps {
@@ -20,7 +17,6 @@ pipeline {
                 echo 'Checkout complete!'
             }
         }
-
         stage('Assemble') {
             steps {
                 echo 'Assembling the application...'
@@ -30,7 +26,6 @@ pipeline {
                 echo 'Assemble complete!'
             }
         }
-
         stage('Test') {
             steps {
                 echo 'Running unit tests...'
@@ -42,7 +37,6 @@ pipeline {
                 echo 'Tests complete!'
             }
         }
-
         stage('Javadoc') {
             steps {
                 echo 'Generating Javadoc...'
@@ -61,7 +55,6 @@ pipeline {
                 echo 'Javadoc complete!'
             }
         }
-
         stage('Archive') {
             steps {
                 echo 'Archiving build artifacts...'
@@ -71,7 +64,6 @@ pipeline {
                 echo 'Archive complete!'
             }
         }
-
         stage('Publish Image') {
             steps {
                 echo 'Building and publishing Docker image to Docker Hub...'
@@ -99,12 +91,27 @@ pipeline {
             }
         }
     }
-
     post {
         always {
             echo 'Logging out from Docker Hub...'
-            sh 'docker logout || true'
+            node('') {
+                sh 'docker logout || true'
+            }
             echo 'Pipeline finished!'
+        }
+        success {
+            mail(
+                to: '1251997@isep.ipp.pt',
+                subject: "BUILD SUCCESS: ${env.JOB_NAME} #${env.BUILD_NUMBER}",
+                body: "The pipeline ${env.JOB_NAME} completed successfully.\nBuild: #${env.BUILD_NUMBER}\nDetails: ${env.BUILD_URL}"
+            )
+        }
+        failure {
+            mail(
+                to: '1251997@isep.ipp.pt',
+                subject: "BUILD FAILED: ${env.JOB_NAME} #${env.BUILD_NUMBER}",
+                body: "The pipeline ${env.JOB_NAME} has failed.\nBuild: #${env.BUILD_NUMBER}\nDetails: ${env.BUILD_URL}\nPlease check the console output for details."
+            )
         }
     }
 }
