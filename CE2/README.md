@@ -220,28 +220,36 @@ CMD ["catalina.sh", "run"]
 ## 3.2 Jenkinsfile
 
 The Jenkinsfile for the Spring Boot pipeline is structured as follows:
-
+ 
 ### Agent
 ```groovy
 agent {
     docker {
         image 'gradle:7.6.4-jdk11'
-        args '-u root -v /root/.gradle:/root/.gradle -v /var/run/docker.sock:/var/run/docker.sock'
+        args '-u root -v /root/.gradle:/root/.gradle -v /var/run/docker.sock:/var/run/docker.sock --group-add 1001'
     }
 }
 ```
-
+ 
 Instead of running directly on the Jenkins node (`agent any`), the pipeline runs inside a `gradle:7.6.4-jdk11` Docker container. This ensures the build uses Java 11, which is compatible with the project. The Docker socket is mounted so that Docker commands can be executed from within the container.
-
+ 
+The `--group-add 1001` argument grants the container permission to access the Docker socket. Without it, Docker commands inside the container fail with a `permission denied` error when trying to connect to `/var/run/docker.sock`. The GID `1001` matches the group that owns the Docker socket on the host — this value can be confirmed by running `stat -c '%g' /var/run/docker.sock` on the Jenkins host.
+ 
+> **Note:** If Jenkins itself runs inside Docker (as in this setup), the Docker socket permissions on the host must also be set correctly. This can be done by running:
+> ```bash
+> docker exec -u root -it jenkins-blueocean chmod 666 /var/run/docker.sock
+> ```
+> Note that this fix does not survive a container restart and must be reapplied if the container is stopped and started again.
+ 
 ### Environment
 ```groovy
 environment {
     IMAGE_NAME = "inesgiesteira1/tut_basic_demo"
 }
 ```
-
+ 
 A global environment variable `IMAGE_NAME` is defined to store the Docker Hub image name. Using an environment variable avoids hardcoding the image name in multiple places throughout the pipeline.
-
+ 
 ### Stage — Checkout
 ```groovy
 stage('Checkout') {
@@ -253,9 +261,9 @@ stage('Checkout') {
     }
 }
 ```
-
+ 
 Clones the repository from GitHub using the `github-credentials` credentials stored in Jenkins. The `branch: 'main'` parameter ensures the correct branch is checked out.
-
+ 
 ### Stage — Assemble
 ```groovy
 stage('Assemble') {
@@ -268,9 +276,9 @@ stage('Assemble') {
     }
 }
 ```
-
+ 
 Compiles the project and generates the WAR file using the `assemble` Gradle task. The `build` task is intentionally avoided because it also runs the tests, keeping the stages separated ensures a cleaner pipeline. The `dir()` block is used to navigate to the project subfolder inside the repository.
-
+ 
 ### Stage — Test
 ```groovy
 stage('Test') {
@@ -285,9 +293,9 @@ stage('Test') {
     }
 }
 ```
-
+ 
 Runs the unit tests using the `test` Gradle task and publishes the results in Jenkins using the `junit` step. The test results are stored as XML files in `build/test-results/test/` and are displayed in the Jenkins UI under the **Tests** section of the build.
-
+ 
 ### Stage — Javadoc
 ```groovy
 stage('Javadoc') {
@@ -309,9 +317,9 @@ stage('Javadoc') {
     }
 }
 ```
-
+ 
 Generates the Javadoc HTML documentation using the `javadoc` Gradle task. The `publishHTML` step archives the generated HTML report in Jenkins, making it accessible directly from the build page under the **Javadoc** link.
-
+ 
 ### Stage — Archive
 ```groovy
 stage('Archive') {
@@ -324,9 +332,9 @@ stage('Archive') {
     }
 }
 ```
-
+ 
 Archives the generated WAR file in Jenkins using the `archiveArtifacts` step. The archived file is accessible from the build page under **Build Artifacts** and can be downloaded at any time.
-
+ 
 ### Stage — Publish Image
 ```groovy
 stage('Publish Image') {
@@ -348,11 +356,47 @@ stage('Publish Image') {
     }
 }
 ```
-
+ 
 This stage builds a Docker image using the `Dockerfile` in the project folder, logs in to Docker Hub using the `dockerhub-credentials` credentials stored in Jenkins, and pushes the image. The image is tagged with `${env.BUILD_ID}` (the Jenkins build number), so each build produces a uniquely tagged image. Since the `gradle:7.6.4-jdk11` container does not include the Docker CLI, it is installed automatically if not found using `apt-get`.
-
+ 
 The `withCredentials` block ensures the Docker Hub credentials are never exposed in plain text in the logs.
-
+ 
+### Post Actions
+ 
+```groovy
+post {
+    always {
+        echo 'Logging out from Docker Hub...'
+        node('') {
+            sh 'docker logout || true'
+        }
+        echo 'Pipeline finished!'
+    }
+    success {
+        mail(
+            to: '1251997@isep.ipp.pt',
+            subject: " BUILD SUCCESS: ${env.JOB_NAME} #${env.BUILD_NUMBER}",
+            body: "The pipeline ${env.JOB_NAME} completed successfully.\nBuild: #${env.BUILD_NUMBER}\nDetails: ${env.BUILD_URL}"
+        )
+    }
+    failure {
+        mail(
+            to: '1251997@isep.ipp.pt',
+            subject: " BUILD FAILED: ${env.JOB_NAME} #${env.BUILD_NUMBER}",
+            body: "The pipeline ${env.JOB_NAME} has failed.\nBuild: #${env.BUILD_NUMBER}\nDetails: ${env.BUILD_URL}\nPlease check the console output for details."
+        )
+    }
+}
+```
+ 
+The `post` block defines actions that run after all stages complete, regardless of the result.
+ 
+- **`always`** — logs out from Docker Hub after every build. The `sh` step is wrapped in a `node('')` block because when the pipeline agent (Docker container) fails to start or has already been torn down, the `post` block runs without an active node context. Without the `node('')` wrapper, the `sh` step would fail with a `MissingContextVariableException`.
+- **`success`** — sends an email notification to `1251997@isep.ipp.pt` when the pipeline completes successfully.
+- **`failure`** — sends an email notification when the pipeline fails, including a link to the build page for debugging.
+ 
+Email notifications are sent using the `mail` step, which relies on the SMTP server configured in **Manage Jenkins → System → E-mail Notification**.
+ 
 ---
 
 
@@ -424,7 +468,7 @@ The steps to create the Job are:
 ## 4.2 Pipeline — Spring Boot Application
 
 This pipeline builds the `tut-basic-gradle` Spring Boot application. It includes six stages:
-
+ 
 | Stage | Description |
 |---|---|
 | **Checkout** | Clones the repository from GitHub using `github-credentials` |
@@ -433,7 +477,8 @@ This pipeline builds the `tut-basic-gradle` Spring Boot application. It includes
 | **Javadoc** | Generates Javadoc and publishes the HTML report in Jenkins using `publishHTML` |
 | **Archive** | Archives the generated `.war` file in Jenkins |
 | **Publish Image** | Builds a Docker image with Tomcat and the WAR file, and pushes it to Docker Hub |
-
+| **Post Actions** | Logs out from Docker Hub and sends an email notification on success or failure |
+ 
 The full Jenkinsfile and a detailed explanation of each stage are provided in the section above.
 
 ## 4.3 Pipeline - Build Now
@@ -481,6 +526,17 @@ The following artifacts are available after a successful build:
 - **Docker image** — published to Docker Hub at `inesgiesteira1/tut_basic_demo`
 
 ![alt text](imagens/DOCKERHUB.png)
+
+- **Email Notifications**
+ 
+After the pipeline finishes, an email notification is automatically sent to `1251997@isep.ipp.pt` with the build result:
+ 
+- **On success** — the subject line shows BUILD SUCCESS with the job name and build number, and the body includes a link to the build page.
+- **On failure** — the subject line shows  BUILD FAILED, and the body includes the build URL so the failure can be investigated quickly.
+ 
+![alt text](imagens/confirmacaoEmail.png)
+
+ 
 
 
 
