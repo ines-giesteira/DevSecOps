@@ -143,7 +143,6 @@ pipeline {
                 echo 'Tests complete!'
             }
         }
-        z
 
         stage('SCA - OWASP Dependency-Check') {
             steps {
