@@ -3,7 +3,9 @@ plugins {
 	id 'io.spring.dependency-management' version '1.0.9.RELEASE'
 	id 'java'
 	id 'org.siouan.frontend-jdk11' version '6.0.0'
-	id 'war'
+	id 'org.sonarqube' version '4.4.1.3373'
+	id 'jacoco'
+	id 'org.owasp.dependencycheck' version '9.0.9'
 }
 
 group = 'pt.isep.devops'
@@ -22,13 +24,72 @@ dependencies {
 	testImplementation('org.springframework.boot:spring-boot-starter-test') {
 		exclude group: 'org.junit.vintage', module: 'junit-vintage-engine'
 	}
-	// To support war file for deploying to tomcat
-	providedRuntime 'org.springframework.boot:spring-boot-starter-tomcat'
 }
 
 test {
 	useJUnitPlatform()
+	finalizedBy jacocoTestReport
 }
+
+// ─────────────────────────────────────────────
+// CE3: JaCoCo — coverage report + quality gate
+// Build fails if line coverage drops below 60%
+// ─────────────────────────────────────────────
+jacoco {
+    toolVersion = '0.8.11'
+}
+
+jacocoTestReport {
+    dependsOn test
+    reports {
+        xml.required = true   // required by SonarQube
+        html.required = true  // human-readable report
+    }
+}
+
+jacocoTestCoverageVerification {
+    violationRules {
+        rule {
+            limit {
+                metric = 'LINE'
+                minimum = 0.60  // fail below 60% line coverage
+            }
+        }
+    }
+}
+
+// ─────────────────────────────────────────────
+// CE3: SonarQube — SAST configuration
+// ─────────────────────────────────────────────
+sonarqube {
+    properties {
+        property 'sonar.projectKey',   'ce3-tut-basic'
+        property 'sonar.projectName',  'CE3 - tut-basic-gradle'
+        property 'sonar.sources',      'src/main/java'
+        property 'sonar.tests',        'src/test/java'
+        property 'sonar.java.coveragePlugin', 'jacoco'
+        property 'sonar.coverage.jacoco.xmlReportPaths',
+                 'build/reports/jacoco/test/jacocoTestReport.xml'
+    }
+}
+
+// ─────────────────────────────────────────────
+// CE3: OWASP Dependency-Check — SCA configuration
+// Fails the build on any dependency with
+// CVSS score >= 7 (HIGH or CRITICAL severity).
+// NVD API key injected via -DnvdApiKey flag.
+// ─────────────────────────────────────────────
+dependencyCheck {
+    failBuildOnCVSS = 7
+    outputDirectory = 'build/reports'
+    formats = ['HTML', 'JSON']
+    nvd {
+        apiKey = System.getProperty('nvdApiKey', '')
+    }
+    suppressionFile = 'CE3/scripts/dependency-check-suppressions.xml'
+}
+
+
 
 // Configuration of the node.js
 // See: https://github.com/subiron/gradle-frontend-plugin
