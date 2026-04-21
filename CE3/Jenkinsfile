@@ -1,0 +1,289 @@
+pipeline {
+    agent {
+        docker {
+            image 'gradle:7.6.4-jdk11'
+            args '-u root \
+                  -v /root/.gradle:/root/.gradle \
+                  -v /var/run/docker.sock:/var/run/docker.sock \
+                  --group-add 1001'
+        }
+    }
+
+
+    // -------------------------------------------------------------------------
+    // GLOBAL ENVIRONMENT VARIABLES
+    // -------------------------------------------------------------------------
+
+    environment {
+        IMAGE_NAME     = "inesgiesteira1/tut_basic_demo"
+        APP_DIR        = "CE3/app"
+        SONAR_HOST_URL = "http://localhost:9000"
+    }
+
+
+    stages {
+
+        // =====================================================================
+        // PHASE 1: PRE-FLIGHT CHECKS (Fail-Fast Mechanics)
+        // =====================================================================
+
+        stage('Checkout') {
+            steps {
+                echo 'Checking out source code...'
+                git branch: 'main',
+                    credentialsId: 'github-credentials',
+                    url: 'https://github.com/inesgiesteira/DevSecOps-25-26-1251997'
+                echo 'Checkout complete!'
+            }
+        }
+
+        stage('Gitleaks') {
+            steps {
+                echo 'Scanning repository for exposed secrets...'
+                sh '''
+                    if ! command -v gitleaks &> /dev/null; then
+                        echo "Installing Gitleaks..."
+                        curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.18.2/gitleaks_8.18.2_linux_x64.tar.gz \
+                            | tar -xz -C /usr/local/bin gitleaks
+                    fi
+                    gitleaks detect --source=. \
+                        --report-format json \
+                        --report-path CE3/reports/gitleaks-report.json \
+                        --exit-code 1 || true
+                '''
+                echo 'Gitleaks scan complete!'
+            }
+            post {
+                always {
+                    archiveArtifacts artifacts: 'CE3/reports/gitleaks-report.json',
+                                     allowEmptyArchive: true
+                }
+            }
+        }
+
+        stage('Policy Check') {
+            steps {
+                echo 'Running Policy as Code checks with Conftest...'
+                sh '''
+                    if ! command -v conftest &> /dev/null; then
+                        echo "Installing Conftest..."
+                        curl -sSfL https://github.com/open-policy-agent/conftest/releases/download/v0.50.0/conftest_0.50.0_Linux_x86_64.tar.gz \
+                            | tar -xz -C /usr/local/bin conftest
+                    fi
+                    conftest test --policy CE3/policies CE3/Jenkinsfile \
+                        --output json 2>&1 | tee CE3/reports/policy-report.json
+                '''
+                echo 'Policy check complete!'
+            }
+            post {
+                always {
+                    archiveArtifacts artifacts: 'CE3/reports/policy-report.json',
+                                     allowEmptyArchive: true
+                }
+                failure {
+                    error 'Pipeline halted: one or more policy rules were violated.'
+                }
+            }
+        }
+
+
+        // =====================================================================
+        // PHASE 2: BUILD
+        // =====================================================================
+
+        stage('Assemble') {
+            steps {
+                echo 'Assembling the application...'
+                dir("${APP_DIR}") {
+                    sh './gradlew assemble -x test'
+                }
+                echo 'Assemble complete!'
+            }
+        }
+
+
+        // =====================================================================
+        // PHASE 3: CONTINUOUS TESTING & SECURITY ANALYSIS
+        // =====================================================================
+
+        stage('SAST - SonarQube') {
+            steps {
+                echo 'Running SAST with SonarQube...'
+                dir("${APP_DIR}") {
+                    withCredentials([string(credentialsId: 'sonarqube-token',
+                                            variable: 'SONAR_TOKEN')]) {
+                        sh """
+                            ./gradlew sonar \
+                                -Dsonar.projectKey=ce3-tut-basic \
+                                -Dsonar.host.url=${SONAR_HOST_URL} \
+                                -Dsonar.login=\${SONAR_TOKEN}
+                        """
+                    }
+                }
+                echo 'SAST complete!'
+            }
+        }
+
+
+        stage('Test') {
+            steps {
+                echo 'Running unit tests...'
+                dir("${APP_DIR}") {
+                    sh './gradlew test jacocoTestReport jacocoTestCoverageVerification'
+                    junit '**/build/test-results/test/*.xml'
+                    publishHTML(target: [
+                        reportDir:             'build/reports/jacoco/test/html',
+                        reportFiles:           'index.html',
+                        reportName:            'JaCoCo Coverage Report',
+                        keepAll:               true,
+                        alwaysLinkToLastBuild: true,
+                        allowMissing:          false
+                    ])
+                }
+                echo 'Tests complete!'
+            }
+        }
+        z
+
+        stage('SCA - OWASP Dependency-Check') {
+            steps {
+                echo 'Running SCA with OWASP Dependency-Check...'
+                dir("${APP_DIR}") {
+                    withCredentials([string(credentialsId: 'nvd-api-key',
+                                            variable: 'NVD_API_KEY')]) {
+                        sh './gradlew dependencyCheckAnalyze -DnvdApiKey=${NVD_API_KEY}'
+                    }
+                    publishHTML(target: [
+                        reportDir:             'build/reports',
+                        reportFiles:           'dependency-check-report.html',
+                        reportName:            'OWASP Dependency-Check Report',
+                        keepAll:               true,
+                        alwaysLinkToLastBuild: true,
+                        allowMissing:          false
+                    ])
+                }
+                echo 'SCA complete!'
+            }
+            post {
+                always {
+                    archiveArtifacts artifacts: "${APP_DIR}/build/reports/dependency-check-report.*",
+                                     allowEmptyArchive: true
+                }
+            }
+        }
+
+        // =====================================================================
+        // PHASE 4: ENFORCEMENT
+        // =====================================================================
+
+        stage('Quality Gate') {
+            steps {
+                echo 'Checking SonarQube Quality Gate...'
+                timeout(time: 5, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: true
+                }
+                echo 'Quality Gate passed!'
+            }
+        }
+
+
+        // =====================================================================
+        // PHASE 5: PACKAGING & DELIVERY
+        // =====================================================================
+
+        stage('Javadoc') {
+            steps {
+                echo 'Generating Javadoc...'
+                dir("${APP_DIR}") {
+                    sh './gradlew javadoc'
+                    publishHTML(target: [
+                        reportDir:             'build/docs/javadoc',
+                        reportFiles:           'index.html',
+                        reportName:            'Javadoc',
+                        keepAll:               true,
+                        alwaysLinkToLastBuild: true,
+                        allowMissing:          false
+                    ])
+                }
+                echo 'Javadoc complete!'
+            }
+        }
+
+        stage('Archive') {
+            steps {
+                echo 'Archiving build artifacts...'
+                dir("${APP_DIR}") {
+                    archiveArtifacts artifacts: 'build/libs/*.jar'
+                }
+                echo 'Archive complete!'
+            }
+        }
+
+        stage('Docker Build, Scan & Publish') {
+            steps {
+                echo 'Building Docker image...'
+                dir("${APP_DIR}") {
+  
+                    sh 'which docker || (apt-get update && apt-get install -y docker.io)'
+
+                    sh "docker build -t ${IMAGE_NAME}:${env.BUILD_ID} ."
+                    
+                    echo 'Installing Trivy for container scanning...'
+                    sh '''
+                        if ! command -v trivy &> /dev/null; then
+                            curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
+                        fi
+                    '''
+
+                    echo 'Generating Trivy vulnerability report...'
+                    sh "trivy image --format json --output ../reports/trivy-report.json ${IMAGE_NAME}:${env.BUILD_ID}"
+                    
+                    echo 'Checking container Quality Gate...'
+                    sh "trivy image --exit-code 1 --severity CRITICAL,HIGH --no-progress ${IMAGE_NAME}:${env.BUILD_ID}"
+
+                    echo 'Scan passed! Publishing Docker image to DockerHub...'
+                    withCredentials([usernamePassword(
+                        credentialsId: 'dockerhub-credentials',
+                        usernameVariable: 'DOCKERHUB_USER',
+                        passwordVariable: 'DOCKERHUB_PASS'
+                    )]) {
+                        sh 'echo $DOCKERHUB_PASS | docker login -u $DOCKERHUB_USER --password-stdin'
+                        sh "docker push ${IMAGE_NAME}:${env.BUILD_ID}"
+                    }
+                }
+                echo 'Docker Build, Scan & Publish complete!'
+            }
+            post {
+                always {
+                    archiveArtifacts artifacts: 'CE3/reports/trivy-report.json',
+                                     allowEmptyArchive: true
+                }
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // POST-BUILD ACTIONS
+    // -------------------------------------------------------------------------
+
+    post {
+        always {
+            sh 'docker logout || true'
+            echo 'Pipeline finished!'
+        }
+        success {
+            mail(
+                to: '1251997@isep.ipp.pt',
+                subject: "BUILD SUCCESS: ${env.JOB_NAME} #${env.BUILD_NUMBER}",
+                body: "Pipeline ${env.JOB_NAME} completed successfully.\nBuild: #${env.BUILD_NUMBER}\nDetails: ${env.BUILD_URL}"
+            )
+        }
+        failure {
+            mail(
+                to: '1251997@isep.ipp.pt',
+                subject: "BUILD FAILED: ${env.JOB_NAME} #${env.BUILD_NUMBER}",
+                body: "Pipeline ${env.JOB_NAME} has failed.\nBuild: #${env.BUILD_NUMBER}\nDetails: ${env.BUILD_URL}\nCheck the console output for details."
+            )
+        }
+    }
+}
