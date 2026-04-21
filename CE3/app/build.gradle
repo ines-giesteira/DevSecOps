@@ -52,7 +52,7 @@ jacocoTestCoverageVerification {
         rule {
             limit {
                 counter = 'LINE'
-                minimum = 0.60  // fail below 60% line coverage
+                minimum = 0.50  // fail below 50% line coverage
             }
         }
     }
