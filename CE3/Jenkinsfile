@@ -60,32 +60,34 @@ pipeline {
                 }
             }
         }
-
+        
         stage('Policy Check') {
             steps {
                 echo 'Running Policy as Code checks with Conftest...'
-                sh '''
+                sh '''#!/bin/bash
+                    set -o pipefail
+                    mkdir -p CE3/reports
+
                     if ! command -v conftest &> /dev/null; then
                         echo "Installing Conftest..."
                         curl -sSfL https://github.com/open-policy-agent/conftest/releases/download/v0.50.0/conftest_0.50.0_Linux_x86_64.tar.gz \
                             | tar -xz -C /usr/local/bin conftest
                     fi
-                    conftest test --policy CE3/policies CE3/Jenkinsfile \
+
+                    conftest test --policy CE3/policies CE3/pipeline-config.json \
                         --output json 2>&1 | tee CE3/reports/policy-report.json
                 '''
                 echo 'Policy check complete!'
             }
             post {
                 always {
-                    archiveArtifacts artifacts: 'CE3/reports/policy-report.json',
-                                     allowEmptyArchive: true
+                    archiveArtifacts artifacts: 'CE3/reports/policy-report.json', allowEmptyArchive: true
                 }
                 failure {
                     error 'Pipeline halted: one or more policy rules were violated.'
                 }
             }
         }
-
 
         // =====================================================================
         // PHASE 2: BUILD

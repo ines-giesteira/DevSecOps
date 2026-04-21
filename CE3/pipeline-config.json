@@ -1,0 +1,20 @@
+{
+  "pipeline": {
+    "agent": "docker",
+    "stages": [
+      { "name": "Checkout" },
+      { "name": "Gitleaks" },
+      { "name": "Policy Check" },
+      { "name": "Assemble" },
+      { "name": "SAST - SonarQube" },
+      { "name": "Test" },
+      { "name": "SCA - OWASP Dependency-Check" },
+      { "name": "Quality Gate" },
+      { "name": "Javadoc" },
+      { "name": "Archive" },
+      { "name": "Docker Build, Scan & Publish" }
+    ],
+    "hardcodedSecrets": false,
+    "credentialsInjected": true
+  }
+}
