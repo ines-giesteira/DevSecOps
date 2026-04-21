@@ -9,7 +9,7 @@ pipeline {
     environment {
         IMAGE_NAME     = "inesgiesteira1/tut_basic_demo"
         APP_DIR        = "CE3/app"
-        SONAR_HOST_URL = "http://localhost:9000"
+        SONAR_HOST_URL = "http://172.17.0.1:9000"
     }
 
     stages {
