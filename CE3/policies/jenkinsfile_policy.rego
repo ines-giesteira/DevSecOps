@@ -1,6 +1,6 @@
 # CE3/policies/jenkinsfile_policy.rego
 #
-# These rules are evaluated by Conftest against the Jenkinsfile.
+# These rules are evaluated by Conftest against the pipeline.json map.
 # Any deny rule that fires will halt the pipeline in the Policy Check stage.
 
 package main
@@ -13,16 +13,13 @@ deny[msg] {
     msg := "POLICY VIOLATION: 'agent any' is not allowed. Specify a restricted agent."
 }
 
-# ── Rule 2: no hardcoded passwords ──────────────────────────────────────────
-# Detects the literal string 'password' assigned directly in environment blocks.
+# ── Rule 2: no hardcoded secrets flag ───────────────────────────────────────
 deny[msg] {
-    stage := input.pipeline.stages[_]
-    env   := stage.environment[key]
-    lower(key) == "password"
-    msg := sprintf("POLICY VIOLATION: Hardcoded 'password' found in stage '%s'. Use Jenkins credentials.", [stage.name])
+    input.pipeline.hardcodedSecrets == true
+    msg := "POLICY VIOLATION: Hardcoded secrets detected. Use Jenkins credentials store."
 }
 
-# ── Rule 3: Gitleaks stage must be present ───────────────────────────────────
+# ── Rule 3: Gitleaks stage must be present ──────────────────────────────────
 deny[msg] {
     stages := [s | s := input.pipeline.stages[_].name]
     not any_contains(stages, "Gitleaks")
@@ -50,7 +47,7 @@ deny[msg] {
     msg := "POLICY VIOLATION: A 'Quality Gate' stage is required in the pipeline."
 }
 
-# ── Helper ───────────────────────────────────────────────────────────────────
+# ── Helper ──────────────────────────────────────────────────────────────────
 any_contains(arr, substr) {
     contains(arr[_], substr)
 }
