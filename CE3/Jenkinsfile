@@ -2,7 +2,9 @@ pipeline {
     agent {
         docker {
             image 'eclipse-temurin:11-jdk'
-            args '-u root -v /var/run/docker.sock:/var/run/docker.sock'
+            args '-u root \
+                -v /var/run/docker.sock:/var/run/docker.sock \
+                -v /tmp/dependency-check:/dependency-check-data'
         }
     }
 
@@ -107,7 +109,7 @@ pipeline {
                             ./gradlew dependencyCheckAnalyze \
                                 -Dnvd.api.key=$NVD_API_KEY \
                                 -Dnvd.api.delay=6000 \
-                                -Ddata.directory=/tmp/dependency-check \
+                                -Ddata.directory=/dependency-check-data \
                                 --no-daemon
                         """
                     }
