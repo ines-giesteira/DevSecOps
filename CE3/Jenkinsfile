@@ -104,7 +104,10 @@ pipeline {
                     withCredentials([string(credentialsId: 'nvd-api-key', variable: 'NVD_API_KEY')]) {
                         sh '''
                             echo "Key starts with: $(echo $NVD_API_KEY | cut -c1-4)"
-                            ./gradlew dependencyCheckAnalyze -Dnvd.api.key=$NVD_API_KEY --no-daemon
+                            ./gradlew dependencyCheckAnalyze \
+                                -Dnvd.api.key=$NVD_API_KEY \
+                                -Dnvd.delay=10000 \
+                                --no-daemon
                         '''
                     }
                     
