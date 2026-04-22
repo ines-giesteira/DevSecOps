@@ -81,8 +81,8 @@ sonarqube {
 // ─────────────────────────────────────────────
 dependencyCheck {
     nvd {
-        apiKey = System.getProperty("nvd.api.key") ?: ""
-        delay  = 4000
+        apiKey = project.hasProperty('nvdApiKey') ? project.nvdApiKey : ''
+        delay  = 6000
     }
     formats = ['HTML', 'JSON']
 }
