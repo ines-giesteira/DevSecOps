@@ -103,9 +103,11 @@ pipeline {
             steps {
                 dir("${APP_DIR}") {
                     withCredentials([string(credentialsId: 'nvd-api-key', variable: 'NVD_API_KEY')]) {
-                        sh '''
-                            ./gradlew dependencyCheckAnalyze --no-daemon
-                        '''
+                        sh """
+                            ./gradlew dependencyCheckAnalyze \
+                                -Dnvd.api.key=$NVD_API_KEY \
+                                --no-daemon
+                        """
                     }
 
                     publishHTML(target: [
