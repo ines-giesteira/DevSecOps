@@ -84,7 +84,8 @@ dependencyCheck {
     outputDirectory = 'build/reports'
     formats = ['HTML', 'JSON']
     nvd {
-        apiKey = System.getProperty('nvdApiKey', '')
+        apiKey = System.getProperty("nvd.api.key") ?: ""
+        delay  = 4000
     }
     suppressionFile = 'CE3/scripts/dependency-check-suppressions.xml'
 }
