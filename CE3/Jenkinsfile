@@ -18,6 +18,7 @@ pipeline {
             steps {
                 sh 'apt-get update -qq && apt-get install -y -qq git curl'
                 sh 'rm -rf /root/.gradle && mkdir -p /root/.gradle && chmod 777 /root/.gradle'
+                sh 'git config --global --add safe.directory /var/jenkins_home/workspace/CE3-Secure-Pipeline'
                 git branch: 'main',
                     credentialsId: 'github-credentials',
                     url: 'https://github.com/inesgiesteira/DevSecOps-25-26-1251997'
@@ -103,14 +104,10 @@ pipeline {
                 dir("${APP_DIR}") {
                     withCredentials([string(credentialsId: 'nvd-api-key', variable: 'NVD_API_KEY')]) {
                         sh '''
-                            echo "Key starts with: $(echo $NVD_API_KEY | cut -c1-4)"
-                            ./gradlew dependencyCheckAnalyze \
-                                -Dnvd.api.key=$NVD_API_KEY \
-                                -Dnvd.delay=10000 \
-                                --no-daemon
+                            ./gradlew dependencyCheckAnalyze --no-daemon
                         '''
                     }
-                    
+
                     publishHTML(target: [
                         reportDir: 'build/reports',
                         reportFiles: 'dependency-check-report.html',
@@ -121,7 +118,11 @@ pipeline {
                     ])
                 }
             }
-            post { always { archiveArtifacts artifacts: "${APP_DIR}/build/reports/dependency-check-report.*", allowEmptyArchive: true } }
+            post {
+                always {
+                    archiveArtifacts artifacts: "${APP_DIR}/build/reports/dependency-check-report.*", allowEmptyArchive: true
+                }
+            }
         }
 
         stage('Quality Gate') {
