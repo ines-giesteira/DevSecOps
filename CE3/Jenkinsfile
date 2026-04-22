@@ -106,6 +106,8 @@ pipeline {
                         sh """
                             ./gradlew dependencyCheckAnalyze \
                                 -Dnvd.api.key=$NVD_API_KEY \
+                                -Dnvd.api.delay=6000 \
+                                -Ddata.directory=/tmp/dependency-check \
                                 --no-daemon
                         """
                     }
