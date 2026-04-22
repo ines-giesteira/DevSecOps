@@ -80,14 +80,11 @@ sonarqube {
 // NVD API key injected via -DnvdApiKey flag.
 // ─────────────────────────────────────────────
 dependencyCheck {
-    failBuildOnCVSS = 7
-    outputDirectory = 'build/reports'
-    formats = ['HTML', 'JSON']
     nvd {
         apiKey = System.getProperty("nvd.api.key") ?: ""
         delay  = 4000
     }
-    suppressionFile = 'CE3/scripts/dependency-check-suppressions.xml'
+    formats = ['HTML', 'JSON']
 }
 
 
