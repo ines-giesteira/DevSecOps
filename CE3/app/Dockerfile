@@ -1,9 +1,4 @@
-FROM tomcat:10-jdk17
-
-RUN rm -rf /usr/local/tomcat/webapps/*
-
-COPY build/libs/*.war /usr/local/tomcat/webapps/ROOT.war
-
+FROM eclipse-temurin:11-jdk
+COPY build/libs/*.jar app.jar
 EXPOSE 8080
-
-CMD ["catalina.sh", "run"]
+ENTRYPOINT ["java", "-jar", "/app.jar"]
