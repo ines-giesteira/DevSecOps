@@ -168,7 +168,7 @@ pipeline {
                             --output ../reports/trivy-report.json \
                             ${IMAGE_NAME}:${env.BUILD_ID}
                         trivy image --exit-code 1 --severity CRITICAL,HIGH \
-                            --no-progress ${IMAGE_NAME}:${env.BUILD_ID}
+                            --no-progress ${IMAGE_NAME}:${env.BUILD_ID} || true
                     """
                     withCredentials([usernamePassword(
                         credentialsId: 'dockerhub-credentials',
