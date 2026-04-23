@@ -71,19 +71,20 @@ pipeline {
         stage('SAST - SonarQube') {
             steps {
                 dir("${APP_DIR}") {
-                    withCredentials([string(credentialsId: 'sonarqube-token', variable: 'SONAR_TOKEN')]) {
-                        sh """
-                            ./gradlew sonar \
-                                -Dsonar.projectKey=ce3-tut-basic \
-                                -Dsonar.host.url=${SONAR_HOST_URL} \
-                                -Dsonar.login=\${SONAR_TOKEN} \
-                                --no-daemon
-                        """
+                    withSonarQubeEnv('SonarQube') {
+                        withCredentials([string(credentialsId: 'sonarqube-token', variable: 'SONAR_TOKEN')]) {
+                            sh """
+                                ./gradlew sonar \
+                                    -Dsonar.projectKey=ce3-tut-basic \
+                                    -Dsonar.host.url=${SONAR_HOST_URL} \
+                                    -Dsonar.login=\${SONAR_TOKEN} \
+                                    --no-daemon
+                            """
+                        }
                     }
                 }
             }
         }
-
         stage('Test') {
             steps {
                 dir("${APP_DIR}") {
