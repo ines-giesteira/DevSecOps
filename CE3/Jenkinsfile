@@ -3,13 +3,9 @@ pipeline {
         docker {
             image 'eclipse-temurin:11-jdk'
             args '-u root \
-                --group-add $(stat -c %g /var/run/docker.sock) \
                 -v /var/run/docker.sock:/var/run/docker.sock \
                 -v /tmp/dependency-check:/dependency-check-data'
-            
-            reuseNode false
         }
-    
     }
 
     environment {
