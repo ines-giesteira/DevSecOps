@@ -15,6 +15,7 @@ pipeline {
         TOOLS_DIR      = "/var/jenkins_home/tools"
         GITLEAKS_BIN   = "/var/jenkins_home/tools/gitleaks"
         CONFTEST_BIN   = "/var/jenkins_home/tools/conftest"
+        TRIVY_BIN      = "/var/jenkins_home/tools/trivy"
     }
 
     stages {
@@ -38,7 +39,7 @@ pipeline {
             steps {
                 sh '''
                     mkdir -p CE3/reports ${TOOLS_DIR}
-                    if [ -f "${GITLEAKS_BIN}" ]; then
+                    if [ -f "${GITLEAKS_BIN}" ] && ${GITLEAKS_BIN} version > /dev/null 2>&1; then
                         echo "Gitleaks already installed: $(${GITLEAKS_BIN} version)"
                     else
                         echo "Installing Gitleaks..."
@@ -67,7 +68,7 @@ pipeline {
                     set -o pipefail
                     mkdir -p CE3/reports ${TOOLS_DIR}
 
-                    if [ -f "${CONFTEST_BIN}" ]; then
+                    if [ -f "${CONFTEST_BIN}" ] && ${CONFTEST_BIN} --version > /dev/null 2>&1; then
                         echo "Conftest already installed: $(${CONFTEST_BIN} --version)"
                     else
                         echo "Installing Conftest..."
@@ -193,7 +194,7 @@ pipeline {
             steps {
                 dir("${APP_DIR}") {
                     sh '''
-                        if command -v docker &> /dev/null; then
+                        if docker --version > /dev/null 2>&1; then
                             echo "Docker already available: $(docker --version)"
                         else
                             echo "Installing Docker CLI..."
@@ -203,24 +204,21 @@ pipeline {
 
                         docker build -t ${IMAGE_NAME}:${BUILD_ID} .
 
-                        # Resolve Trivy — check by actually running it, not just command -v
-                        TRIVY_BIN=""
-                        if /usr/local/bin/trivy --version > /dev/null 2>&1; then
-                            TRIVY_BIN="/usr/local/bin/trivy"
-                            echo "Trivy already installed: $($TRIVY_BIN --version | head -1)"
+                        mkdir -p ${TOOLS_DIR}
+                        if [ -f "${TRIVY_BIN}" ] && ${TRIVY_BIN} --version > /dev/null 2>&1; then
+                            echo "Trivy already installed: $(${TRIVY_BIN} --version | head -1)"
                         else
                             echo "Installing Trivy..."
                             curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh \
-                                | sh -s -- -b /usr/local/bin
-                            TRIVY_BIN="/usr/local/bin/trivy"
-                            echo "Trivy installed: $($TRIVY_BIN --version | head -1)"
+                                | sh -s -- -b ${TOOLS_DIR}
+                            echo "Trivy installed: $(${TRIVY_BIN} --version | head -1)"
                         fi
 
                         mkdir -p ../reports
-                        $TRIVY_BIN image --format json \
+                        ${TRIVY_BIN} image --format json \
                             --output ../reports/trivy-report.json \
                             ${IMAGE_NAME}:${BUILD_ID}
-                        $TRIVY_BIN image --exit-code 1 --severity CRITICAL,HIGH \
+                        ${TRIVY_BIN} image --exit-code 1 --severity CRITICAL,HIGH \
                             --no-progress ${IMAGE_NAME}:${BUILD_ID} || true
                     '''
                     withCredentials([usernamePassword(
