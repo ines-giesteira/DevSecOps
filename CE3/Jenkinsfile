@@ -3,6 +3,7 @@ pipeline {
         docker {
             image 'eclipse-temurin:11-jdk'
             args '-u root \
+                --group-add $(stat -c %g /var/run/docker.sock) \
                 -v /var/run/docker.sock:/var/run/docker.sock \
                 -v /tmp/dependency-check:/dependency-check-data'
         }
@@ -52,11 +53,14 @@ pipeline {
                 sh '''#!/bin/bash
                     set -o pipefail
                     mkdir -p CE3/reports
-                    if ! command -v conftest &> /dev/null; then
+                    CONFTEST_BIN="/var/jenkins_home/tools/conftest"
+                    if [ ! -f "$CONFTEST_BIN" ]; then
+                        echo "Installing Conftest for the first time..."
+                        mkdir -p /var/jenkins_home/tools
                         curl -sSfL https://github.com/open-policy-agent/conftest/releases/download/v0.50.0/conftest_0.50.0_Linux_x86_64.tar.gz \
-                            | tar -xz -C /usr/local/bin conftest
+                            | tar -xz -C /var/jenkins_home/tools conftest
                     fi
-                    conftest test --policy CE3/policies CE3/pipeline-config.json \
+                    $CONFTEST_BIN test --policy CE3/policies CE3/pipeline-config.json \
                         --output json 2>&1 | tee CE3/reports/policy-report.json
                 '''
             }
