@@ -134,11 +134,14 @@ pipeline {
         }
 
         stage('SCA - OWASP Dependency-Check') {
+            options {
+                timeout(time: 60, unit: 'MINUTES')
+            }
             steps {
                 dir("${APP_DIR}") {
                     withCredentials([string(credentialsId: 'nvd-api-key',
                                             variable: 'NVD_API_KEY')]) {
-                        sh './gradlew dependencyCheckAnalyze -DnvdApiKey=${NVD_API_KEY} --no-daemon || true'
+                        sh './gradlew dependencyCheckAnalyze -DnvdApiKey=${NVD_API_KEY} -DnvdApiDelay=4000 --no-daemon || true'
                     }
                     publishHTML(target: [
                         reportDir: 'build/reports',
@@ -153,7 +156,7 @@ pipeline {
             post {
                 always {
                     archiveArtifacts artifacts: "${APP_DIR}/build/reports/dependency-check-report.*",
-                                     allowEmptyArchive: true
+                                    allowEmptyArchive: true
                 }
             }
         }
