@@ -6,7 +6,10 @@ pipeline {
                 --group-add $(stat -c %g /var/run/docker.sock) \
                 -v /var/run/docker.sock:/var/run/docker.sock \
                 -v /tmp/dependency-check:/dependency-check-data'
+            
+            reuseNode false
         }
+    
     }
 
     environment {
@@ -19,6 +22,7 @@ pipeline {
 
         stage('Checkout') {
             steps {
+                cleanWs()
                 sh 'apt-get update -qq && apt-get install -y -qq git curl'
                 sh 'rm -rf /root/.gradle && mkdir -p /root/.gradle && chmod 777 /root/.gradle'
                 sh 'git config --global --add safe.directory /var/jenkins_home/workspace/CE3-Secure-Pipeline'
@@ -193,18 +197,24 @@ pipeline {
 
     post {
         always {
-            sh 'docker logout || true'
+            script {
+                try {
+                    sh 'docker logout || true'
+                } catch (err) {
+                    echo "Skipping docker logout: ${err}"
+                }
+            }
             echo 'Pipeline finished!'
-        }
+        }   
         success {
             mail(to: '1251997@isep.ipp.pt',
-                 subject: "BUILD SUCCESS: ${env.JOB_NAME} #${env.BUILD_NUMBER}",
-                 body: "Pipeline ${env.JOB_NAME} completed successfully.\nBuild: #${env.BUILD_NUMBER}\nDetails: ${env.BUILD_URL}")
+                subject: "BUILD SUCCESS: ${env.JOB_NAME} #${env.BUILD_NUMBER}",
+                body: "Pipeline ${env.JOB_NAME} completed successfully.\nBuild: #${env.BUILD_NUMBER}\nDetails: ${env.BUILD_URL}")
         }
         failure {
             mail(to: '1251997@isep.ipp.pt',
-                 subject: "BUILD FAILED: ${env.JOB_NAME} #${env.BUILD_NUMBER}",
-                 body: "Pipeline ${env.JOB_NAME} has failed.\nBuild: #${env.BUILD_NUMBER}\nDetails: ${env.BUILD_URL}")
+                subject: "BUILD FAILED: ${env.JOB_NAME} #${env.BUILD_NUMBER}",
+                body: "Pipeline ${env.JOB_NAME} has failed.\nBuild: #${env.BUILD_NUMBER}\nDetails: ${env.BUILD_URL}")
         }
     }
 }
