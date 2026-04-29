@@ -12,6 +12,9 @@ pipeline {
         IMAGE_NAME     = "inesgiesteira1/tut_basic_demo"
         APP_DIR        = "CE3/app"
         SONAR_HOST_URL = "http://172.17.0.1:9000"
+        TOOLS_DIR      = "/var/jenkins_home/tools"
+        GITLEAKS_BIN   = "/var/jenkins_home/tools/gitleaks"
+        CONFTEST_BIN   = "/var/jenkins_home/tools/conftest"
     }
 
     stages {
@@ -19,9 +22,12 @@ pipeline {
         stage('Checkout') {
             steps {
                 cleanWs()
-                sh 'apt-get update -qq && apt-get install -y -qq git curl'
-                sh 'rm -rf /root/.gradle && mkdir -p /root/.gradle && chmod 777 /root/.gradle'
-                sh 'git config --global --add safe.directory /var/jenkins_home/workspace/CE3-Secure-Pipeline'
+                sh '''
+                    apt-get update -qq && apt-get install -y -qq git curl docker.io
+                    mkdir -p /root/.gradle && chmod 777 /root/.gradle
+                    git config --global --add safe.directory \
+                        /var/jenkins_home/workspace/CE3-Secure-Pipeline
+                '''
                 git branch: 'main',
                     credentialsId: 'github-credentials',
                     url: 'https://github.com/inesgiesteira/DevSecOps-25-26-1251997'
@@ -31,40 +37,55 @@ pipeline {
         stage('Gitleaks') {
             steps {
                 sh '''
-                    mkdir -p CE3/reports
-                    GITLEAKS_BIN="/var/jenkins_home/tools/gitleaks"
-                    if [ ! -f "$GITLEAKS_BIN" ]; then
-                        echo "Installing Gitleaks for the first time..."
-                        mkdir -p /var/jenkins_home/tools
+                    mkdir -p CE3/reports ${TOOLS_DIR}
+                    if [ -f "${GITLEAKS_BIN}" ]; then
+                        echo "Gitleaks already installed: $(${GITLEAKS_BIN} version)"
+                    else
+                        echo "Installing Gitleaks..."
                         curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.18.2/gitleaks_8.18.2_linux_x64.tar.gz \
-                            | tar -xz -C /var/jenkins_home/tools gitleaks
+                            | tar -xz -C ${TOOLS_DIR} gitleaks
+                        echo "Gitleaks installed: $(${GITLEAKS_BIN} version)"
                     fi
-                    $GITLEAKS_BIN detect --source=. \
+
+                    ${GITLEAKS_BIN} detect --source=. \
                         --report-format json \
                         --report-path CE3/reports/gitleaks-report.json \
                         --exit-code 1 || true
                 '''
             }
-            post { always { archiveArtifacts artifacts: 'CE3/reports/gitleaks-report.json', allowEmptyArchive: true } }
+            post {
+                always {
+                    archiveArtifacts artifacts: 'CE3/reports/gitleaks-report.json',
+                                     allowEmptyArchive: true
+                }
+            }
         }
 
         stage('Policy Check') {
             steps {
                 sh '''#!/bin/bash
                     set -o pipefail
-                    mkdir -p CE3/reports
-                    CONFTEST_BIN="/var/jenkins_home/tools/conftest"
-                    if [ ! -f "$CONFTEST_BIN" ]; then
-                        echo "Installing Conftest for the first time..."
-                        mkdir -p /var/jenkins_home/tools
+                    mkdir -p CE3/reports ${TOOLS_DIR}
+
+                    if [ -f "${CONFTEST_BIN}" ]; then
+                        echo "Conftest already installed: $(${CONFTEST_BIN} --version)"
+                    else
+                        echo "Installing Conftest..."
                         curl -sSfL https://github.com/open-policy-agent/conftest/releases/download/v0.50.0/conftest_0.50.0_Linux_x86_64.tar.gz \
-                            | tar -xz -C /var/jenkins_home/tools conftest
+                            | tar -xz -C ${TOOLS_DIR} conftest
+                        echo "Conftest installed: $(${CONFTEST_BIN} --version)"
                     fi
-                    $CONFTEST_BIN test --policy CE3/policies CE3/pipeline-config.json \
+
+                    ${CONFTEST_BIN} test --policy CE3/policies CE3/pipeline-config.json \
                         --output json 2>&1 | tee CE3/reports/policy-report.json
                 '''
             }
-            post { always { archiveArtifacts artifacts: 'CE3/reports/policy-report.json', allowEmptyArchive: true } }
+            post {
+                always {
+                    archiveArtifacts artifacts: 'CE3/reports/policy-report.json',
+                                     allowEmptyArchive: true
+                }
+            }
         }
 
         stage('Assemble') {
@@ -79,7 +100,8 @@ pipeline {
             steps {
                 dir("${APP_DIR}") {
                     withSonarQubeEnv('SonarQube') {
-                        withCredentials([string(credentialsId: 'sonarqube-token', variable: 'SONAR_TOKEN')]) {
+                        withCredentials([string(credentialsId: 'sonarqube-token',
+                                                variable: 'SONAR_TOKEN')]) {
                             sh """
                                 ./gradlew sonar \
                                     -Dsonar.projectKey=ce3-tut-basic \
@@ -92,6 +114,7 @@ pipeline {
                 }
             }
         }
+
         stage('Test') {
             steps {
                 dir("${APP_DIR}") {
@@ -112,7 +135,8 @@ pipeline {
         stage('SCA - OWASP Dependency-Check') {
             steps {
                 dir("${APP_DIR}") {
-                    withCredentials([string(credentialsId: 'nvd-api-key', variable: 'NVD_API_KEY')]) {
+                    withCredentials([string(credentialsId: 'nvd-api-key',
+                                            variable: 'NVD_API_KEY')]) {
                         sh './gradlew dependencyCheckAnalyze -DnvdApiKey=${NVD_API_KEY} --no-daemon || true'
                     }
                     publishHTML(target: [
@@ -125,7 +149,12 @@ pipeline {
                     ])
                 }
             }
-            post { always { archiveArtifacts artifacts: "${APP_DIR}/build/reports/dependency-check-report.*", allowEmptyArchive: true } }
+            post {
+                always {
+                    archiveArtifacts artifacts: "${APP_DIR}/build/reports/dependency-check-report.*",
+                                     allowEmptyArchive: true
+                }
+            }
         }
 
         stage('Quality Gate') {
@@ -163,20 +192,35 @@ pipeline {
         stage('Docker Build, Scan & Publish') {
             steps {
                 dir("${APP_DIR}") {
-                    sh 'which docker || (apt-get update && apt-get install -y docker.io)'
-                    sh "docker build -t ${IMAGE_NAME}:${env.BUILD_ID} ."
-                    sh """
-                        if ! command -v trivy &> /dev/null; then
+                    sh '''
+                        # Verify Docker is available
+                        if command -v docker &> /dev/null; then
+                            echo "Docker already available: $(docker --version)"
+                        else
+                            echo "Installing Docker CLI..."
+                            apt-get update -qq && apt-get install -y -qq docker.io
+                            echo "Docker installed: $(docker --version)"
+                        fi
+
+                        docker build -t ${IMAGE_NAME}:${BUILD_ID} .
+
+                        # Verify or install Trivy
+                        if command -v trivy &> /dev/null; then
+                            echo "Trivy already installed: $(trivy --version | head -1)"
+                        else
+                            echo "Installing Trivy..."
                             curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh \
                                 | sh -s -- -b /usr/local/bin
+                            echo "Trivy installed: $(trivy --version | head -1)"
                         fi
+
                         mkdir -p ../reports
                         trivy image --format json \
                             --output ../reports/trivy-report.json \
-                            ${IMAGE_NAME}:${env.BUILD_ID}
+                            ${IMAGE_NAME}:${BUILD_ID}
                         trivy image --exit-code 1 --severity CRITICAL,HIGH \
-                            --no-progress ${IMAGE_NAME}:${env.BUILD_ID} || true
-                    """
+                            --no-progress ${IMAGE_NAME}:${BUILD_ID} || true
+                    '''
                     withCredentials([usernamePassword(
                         credentialsId: 'dockerhub-credentials',
                         usernameVariable: 'DOCKERHUB_USER',
@@ -187,7 +231,12 @@ pipeline {
                     }
                 }
             }
-            post { always { archiveArtifacts artifacts: 'CE3/reports/trivy-report.json', allowEmptyArchive: true } }
+            post {
+                always {
+                    archiveArtifacts artifacts: 'CE3/reports/trivy-report.json',
+                                     allowEmptyArchive: true
+                }
+            }
         }
     }
 
@@ -201,16 +250,16 @@ pipeline {
                 }
             }
             echo 'Pipeline finished!'
-        }   
+        }
         success {
             mail(to: '1251997@isep.ipp.pt',
-                subject: "BUILD SUCCESS: ${env.JOB_NAME} #${env.BUILD_NUMBER}",
-                body: "Pipeline ${env.JOB_NAME} completed successfully.\nBuild: #${env.BUILD_NUMBER}\nDetails: ${env.BUILD_URL}")
+                 subject: "BUILD SUCCESS: ${env.JOB_NAME} #${env.BUILD_NUMBER}",
+                 body: "Pipeline ${env.JOB_NAME} completed successfully.\nBuild: #${env.BUILD_NUMBER}\nDetails: ${env.BUILD_URL}")
         }
         failure {
             mail(to: '1251997@isep.ipp.pt',
-                subject: "BUILD FAILED: ${env.JOB_NAME} #${env.BUILD_NUMBER}",
-                body: "Pipeline ${env.JOB_NAME} has failed.\nBuild: #${env.BUILD_NUMBER}\nDetails: ${env.BUILD_URL}")
+                 subject: "BUILD FAILED: ${env.JOB_NAME} #${env.BUILD_NUMBER}",
+                 body: "Pipeline ${env.JOB_NAME} has failed.\nBuild: #${env.BUILD_NUMBER}\nDetails: ${env.BUILD_URL}")
         }
     }
 }
