@@ -24,7 +24,7 @@ pipeline {
             steps {
                 cleanWs()
                 sh '''
-                    apt-get update -qq && apt-get install -y -qq git curl
+                    apt-get update -qq && apt-get install -y -qq git curl unzip
                     mkdir -p /root/.gradle && chmod 777 /root/.gradle
                     git config --global --add safe.directory \
                         /var/jenkins_home/workspace/CE3-Secure-Pipeline
@@ -141,6 +141,7 @@ pipeline {
                             DC_BIN="/var/jenkins_home/tools/dependency-check/bin/dependency-check.sh"
                             if [ ! -f "$DC_BIN" ]; then
                                 echo "Installing OWASP Dependency-Check CLI..."
+                                apt-get install -y -qq unzip
                                 mkdir -p /var/jenkins_home/tools
                                 curl -sSfL https://github.com/jeremylong/DependencyCheck/releases/download/v10.0.4/dependency-check-10.0.4-release.zip \
                                     -o /tmp/dc.zip
