@@ -134,14 +134,29 @@ pipeline {
         }
 
         stage('SCA - OWASP Dependency-Check') {
-            options {
-                timeout(time: 60, unit: 'MINUTES')
-            }
             steps {
                 dir("${APP_DIR}") {
-                    withCredentials([string(credentialsId: 'nvd-api-key',
-                                            variable: 'NVD_API_KEY')]) {
-                        sh './gradlew dependencyCheckAnalyze -DnvdApiKey=${NVD_API_KEY} -DnvdApiDelay=4000 --no-daemon || true'
+                    withCredentials([string(credentialsId: 'nvd-api-key', variable: 'NVD_API_KEY')]) {
+                        sh '''
+                            DC_BIN="/var/jenkins_home/tools/dependency-check/bin/dependency-check.sh"
+                            if [ ! -f "$DC_BIN" ]; then
+                                echo "Installing OWASP Dependency-Check CLI..."
+                                mkdir -p /var/jenkins_home/tools
+                                curl -sSfL https://github.com/jeremylong/DependencyCheck/releases/download/v10.0.4/dependency-check-10.0.4-release.zip \
+                                    -o /tmp/dc.zip
+                                unzip -q /tmp/dc.zip -d /var/jenkins_home/tools
+                                rm /tmp/dc.zip
+                            fi
+                            $DC_BIN \
+                                --project "CE3-tut-basic" \
+                                --scan . \
+                                --out build/reports \
+                                --format HTML \
+                                --format JSON \
+                                --nvdApiKey ${NVD_API_KEY} \
+                                --nvdApiDelay 4000 \
+                                --failOnCVSS 7 || true
+                        '''
                     }
                     publishHTML(target: [
                         reportDir: 'build/reports',
@@ -153,12 +168,7 @@ pipeline {
                     ])
                 }
             }
-            post {
-                always {
-                    archiveArtifacts artifacts: "${APP_DIR}/build/reports/dependency-check-report.*",
-                                    allowEmptyArchive: true
-                }
-            }
+            post { always { archiveArtifacts artifacts: "${APP_DIR}/build/reports/dependency-check-report.*", allowEmptyArchive: true } }
         }
 
         stage('Quality Gate') {

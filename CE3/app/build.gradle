@@ -5,7 +5,6 @@ plugins {
 	id 'org.siouan.frontend-jdk11' version '6.0.0'
 	id 'org.sonarqube' version '4.4.1.3373'
 	id 'jacoco'
-	id 'org.owasp.dependencycheck' version '9.2.0'
 }
 
 group = 'pt.isep.devops'
@@ -42,8 +41,8 @@ jacoco {
 jacocoTestReport {
     dependsOn test
     reports {
-        xml.required = true   // required by SonarQube
-        html.required = true  // human-readable report
+        xml.required = true   
+        html.required = true  
     }
 }
 
@@ -72,25 +71,6 @@ sonarqube {
                  'build/reports/jacoco/test/jacocoTestReport.xml'
     }
 }
-
-// ─────────────────────────────────────────────
-// CE3: OWASP Dependency-Check — SCA configuration
-// Fails the build on any dependency with
-// CVSS score >= 7 (HIGH or CRITICAL severity).
-// NVD API key injected via -DnvdApiKey flag.
-// ─────────────────────────────────────────────
-dependencyCheck {
-    failBuildOnCVSS = 7
-    outputDirectory = 'build/reports'
-    formats = ['HTML', 'JSON']
-    autoUpdate = true
-    nvd {
-        apiKey = System.getProperty('nvdApiKey', '')
-        delay = 4000
-    }
-    suppressionFile = '../../scripts/dependency-check-suppressions.xml'
-}
-
 
 
 // Configuration of the node.js
