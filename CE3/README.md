@@ -5,11 +5,17 @@
 
 ## Table of Contents
 
+## Table of Contents
+
 1. [Overview](#1-overview)
+   - [Tools Used](#11-tools-used)
 2. [Repository Structure](#2-repository-structure)
 3. [Environment Setup](#3-environment-setup)
+   - [Jenkins](#31-jenkins)
+   - [SonarQube](#32-sonarqube)
+   - [Tools Caching](#33-tools-caching)
 4. [Pipeline Architecture](#4-pipeline-architecture)
-5. [Stage-by-Stage Walkthrough](#5-stage-by-stage-walkthrough)
+5. [Jenkinsfile Stage-by-Stage Walkthrough](#5-jenkinsfile-stage-by-stage-walkthrough)
    - [Checkout](#51-checkout)
    - [Gitleaks — Secrets Scanning](#52-gitleaks--secrets-scanning)
    - [Policy Check — OPA/Conftest](#53-policy-check--opaconftest)
@@ -21,15 +27,34 @@
    - [Javadoc](#59-javadoc)
    - [Archive](#510-archive)
    - [Docker Build, Scan & Publish](#511-docker-build-scan--publish)
-6. [Security Controls Explained](#6-security-controls-explained)
-   - [SAST](#61-sast-static-application-security-testing)
-   - [SCA](#62-sca-software-composition-analysis)
-   - [Policy as Code](#63-policy-as-code)
-   - [Secrets Management](#64-secrets-management)
-7. [Quality Gates](#7-quality-gates)
-8. [Evidence — Successful Pipeline Run](#8-evidence--successful-pipeline-run)
-9. [Evidence — Quality Gate Failures](#9-evidence--quality-gate-failures)
-10. [Critical Discussion](#10-critical-discussion)
+6. [Build.gradle Step-by-Step Walkthrough](#6-buildgradle-step-by-step-walkthrough)
+   - [Plugins](#61-plugins)
+   - [Project Identity](#62-project-identity)
+   - [Repositories](#63-repositories)
+   - [Dependencies](#64-dependencies)
+   - [Test Task](#65-test-task--pipeline-stage-test)
+   - [JaCoCo — Coverage Report and Quality Gate](#66-jacoco--coverage-report-and-quality-gate--pipeline-stage-test)
+   - [SonarQube — SAST Configuration](#67-sonarqube--sast-configuration--pipeline-stage-sast--sonarqube)
+   - [How the Build Fits into the Full Pipeline](#68-how-the-build-fits-into-the-full-pipeline)
+7. [Security Controls Explained](#7-security-controls-explained)
+   - [SAST](#71-sast-static-application-security-testing)
+   - [SCA](#72-sca-software-composition-analysis)
+   - [Policy as Code](#73-policy-as-code)
+   - [Secrets Management](#74-secrets-management)
+8. [Quality Gates](#8-quality-gates)
+9. [Evidence — Successful Pipeline Run](#9-evidence--successful-pipeline-run)
+10. [Evidence — Quality Gate Failures](#10-evidence--quality-gate-failures)
+    - [JaCoCo Coverage Gate Failure](#101-jacoco-coverage-gate-failure)
+    - [Trivy Container Gate Failure](#102-trivy-container-gate-failure)
+    - [Policy Check Gate Failure](#103-policy-check-gate-failure)
+11. [Artifacts](#11-artifacts)
+    - [Artifact Summary](#111-artifact-summary)
+    - [Artifact Descriptions](#112-artifact-descriptions)
+12. [Critical Discussion](#12-critical-discussion)
+    - [Benefits](#benefits)
+    - [Challenges](#challenges)
+    - [Tool Choices](#tool-choices)
+    - [Possible Improvements](#possible-improvements)
 
 ---
 
@@ -780,15 +805,137 @@ When Conftest was pointed at the Jenkinsfile directly (before switching to JSON 
 
 ---
 
+# CE3 — Artifacts Section (Improved)
+
 ## 11. Artifacts
 
+Every build archives the following artifacts directly in Jenkins, providing a complete and auditable record of each pipeline run. These artifacts serve as evidence of the security checks performed and enable troubleshooting, compliance audits, and trend analysis across builds.
+
+![alt text](images/artifacts.png)
+
+### 11.1 Artifact Summary
+
+| Artifact | Size | Pipeline Stage | Purpose |
+|---|---|---|---|
+| `basic-0.0.1-SNAPSHOT.jar` | ~40 MiB | Archive | Compiled Spring Boot application ready for deployment |
+| `dependency-check-report.html` | ~11 MiB | SCA | Human-readable CVE report with remediation guidance |
+| `dependency-check-report.json` | ~5 MiB | SCA | Machine-parseable CVE data for automation/integration |
+| `gitleaks-report.json` | 3 B | Gitleaks | Secrets scanning results (empty = no leaks found) |
+| `policy-report.json` | 92 B | Policy Check | Conftest policy evaluation results |
+| `trivy-report.json` | ~1 MiB | Docker Scan | Container image vulnerability scan results |
+
+### 11.2 Artifact Descriptions
+
+#### **basic-0.0.1-SNAPSHOT.jar** (40.37 MiB)
+The compiled Spring Boot application packaged as an executable fat JAR. This is the deliverable that passes all quality gates and is promoted to production. It contains:
+- Compiled application bytecode (Java 8 compatible)
+- All transitive dependencies bundled inside the JAR
+- An embedded Tomcat servlet container
+- Spring Boot metadata and auto-configuration classes
+
+**Significance:** This artifact only exists if all preceding stages pass, including the SonarQube quality gate and JaCoCo coverage threshold (≥50%). If this artifact is present in the build, it is guaranteed to have passed SAST, SCA, and secrets scanning checks.
 
 
-![alt text](images/image.png)
+
+---
+
+#### **dependency-check-report.html** (11.35 MiB)
+A comprehensive HTML report generated by OWASP Dependency-Check CLI during the **SCA — OWASP Dependency-Check** stage. This is the **primary artifact for developers** to understand third-party CVEs.
+
+**Contains:**
+- List of all scanned JARs and their versions
+- CVE details for each vulnerable library: CVE ID, CVSS score (0–10, with color coding), CWE classification, published date
+- Links to NVD entries for detailed descriptions
+- Remediation guidance (available patch versions, upgrade recommendations)
+- Statistics dashboard: pie charts of vulnerabilities by severity (CRITICAL, HIGH, MEDIUM, LOW)
 
 
+---
 
-## 11. Critical Discussion
+#### **dependency-check-report.json** (4.87 MiB)
+Machine-parseable JSON version of the OWASP Dependency-Check report. This is the **primary artifact for automation and integration**.
+
+**Contains:** The same CVE findings as the HTML report, but in structured JSON format with:
+- `reportSchema` version
+- `reportVersion` timestamp
+- `vulnerabilities` array with CVE objects (cve, cvssScore, cwe, description, evidence links)
+- `dependencies` array with artifact names, versions, and hashes
+- Statistics summary
+
+
+---
+
+#### **gitleaks-report.json** (3 B)
+JSON report from the **Gitleaks** stage. File size is typically 3 bytes (empty array `[]`), indicating no secrets were detected in the Git commit history.
+
+**Contains (when secrets are found):**
+- Array of secret findings with:
+  - `File` path
+  - `Match` (the matched secret pattern, masked in output)
+  - `Rule ID` (e.g., "Generic API Key", "AWS Access Key")
+  - `Commit` hash where secret was found
+  - `Author` and `Date` of the commit
+
+**When non-empty:** This report indicates that API keys, tokens, private keys, or passwords were accidentally committed to the repository at some point in history. This is a **critical security incident** requiring:
+1. Immediate credential rotation (the exposed secret is compromised)
+2. Removal from Git history using `git-filter-repo` or similar tool
+3. Investigation of whether the secret was ever pushed to a public repository
+
+---
+
+#### **policy-report.json** (92 B)
+JSON report from the **Policy Check (Conftest)** stage, evaluating `pipeline-config.json` against Rego security policies.
+ 
+**All policies pass:**
+```json
+[
+  {
+    "filename": "CE3/pipeline-config.json",
+    "namespace": "main",
+    "successes": 6
+  }
+]
+```
+ 
+The `"successes": 6` indicates that all 6 Rego rules in `jenkinsfile_policy.rego` passed validation:
+1. ✓ `agent` is not set to `any` (least-privilege principle enforced)
+2. ✓ `hardcodedSecrets` is `false` (no credentials in config)
+3. ✓ `Gitleaks` stage is present
+4. ✓ `SAST` stage is present
+5. ✓ `SCA` stage is present
+6. ✓ `Quality Gate` stage is present
+
+**When violations occur:** The pipeline fails at the **Policy Check** stage and does not proceed to Assemble, SAST, or testing. The specific violation message guides developers on what to fix in `pipeline-config.json` or the Jenkinsfile.
+ 
+---
+
+#### **trivy-report.json** (1.02 MiB)
+JSON report from the **Docker Build, Scan & Publish** stage, generated by Trivy scanning the built Docker image.
+
+**Contains:**
+- `ArtifactType` (container image)
+- `ArtifactName` (image name and tag)
+- `Results` array with vulnerability findings by layer:
+  - `Type`: OS packages (Debian/Ubuntu) or application libraries (Java JARs)
+  - `Vulnerabilities` array with CVE details:
+    - `VulnerabilityID` (CVE ID)
+    - `Severity` (CRITICAL, HIGH, MEDIUM, LOW)
+    - `InstalledVersion`, `FixedVersion`
+    - `Title`, `Description`
+
+**Difference from OWASP Dependency-Check:**
+- **OWASP DC** scans declared dependencies in `build.gradle` — the "known" dependencies
+- **Trivy** scans the actual Docker image contents — revealing OS-level vulnerabilities (e.g., OpenSSL, glibc in the Ubuntu base image) and transitive/indirect library versions
+
+---
+
+**SonarQube dashboard linking:**
+Each build automatically publishes its SonarQube analysis to the SonarQube dashboard at `http://localhost:9000/dashboard?id=ce3-tut-basic`. 
+
+![alt text](images/sonarqubedesktop.png)
+
+
+## 12. Critical Discussion
 
 ### Benefits
 
